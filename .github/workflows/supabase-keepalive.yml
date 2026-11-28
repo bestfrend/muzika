@@ -1,0 +1,29 @@
+name: Supabase availability check
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check database API without reading user records
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          const source = readFileSync('supabase-config.js', 'utf8');
+          const url = source.match(/SUPABASE_URL\s*=\s*['"]([^'"]+)['"]/)?.[1];
+          const key = source.match(/SUPABASE_KEY\s*=\s*['"]([^'"]+)['"]/)?.[1];
+          if (!url || !key) throw new Error('Missing public Supabase configuration');
+          const response = await fetch(url + '/rest/v1/profiles?select=id&limit=0', {
+            headers: { apikey: key, ...(key.startsWith('eyJ') ? { Authorization: 'Bearer ' + key } : {}) },
+            signal: AbortSignal.timeout(30000)
+          });
+          if (!response.ok) throw new Error('Supabase HTTP ' + response.status);
+          console.log('Supabase database API responded successfully.');
+          JS
