@@ -10,6 +10,16 @@ const MAX_NOTES = 6000;
 const MAX_RHYTHMS = 50;
 const MIN_AUTOMATIC_RECORDING_MS = 15000;
 const EMERGENCY_DRAFT_KEY = 'bugnai.emergency-draft';
+const REMEMBERED_NAME_KEY = 'bugnai.remembered-nickname';
+function rememberName(name) {
+  try { if (name) localStorage.setItem(REMEMBERED_NAME_KEY, name); } catch {}
+}
+function restoreName() {
+  try {
+    const name = localStorage.getItem(REMEMBERED_NAME_KEY) || db.currentUser()?.user_metadata?.nickname || '';
+    if (typeof name === 'string' && name.trim().length <= 24) $('nickname').value = name.trim();
+  } catch {}
+}
 const members = new Map();
 let me;
 let offset = 0;
@@ -1628,6 +1638,7 @@ async function playSequence(saved, owner, slot, label, draft = null) {
 }
 
 async function enter(profile) {
+  rememberName(profile.nickname);
   me = profile;
   $('login').hidden = true;
   document.querySelector('.kit-tabs').hidden = false;
@@ -1801,6 +1812,7 @@ window.addEventListener('languagechange', () => {
 });
 
 (async () => {
+  restoreName();
   try {
     if (db.currentUser()) await enter(await db.ensureProfile());
     else status('');
