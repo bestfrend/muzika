@@ -394,3 +394,34 @@ window.addEventListener('pageshow', event => {
 });
 
 showLogin();
+
+
+const pushKey='BNGToEjZnHu9TLmR2WG_vTCYPh23U2CwZegGTma2GAU7Rpx1H0I3zrUwsX68aRqq_NM2Nshev7TIwafYoV7oe-c';
+const pushPanel=document.createElement('section');
+pushPanel.className='panel';
+pushPanel.innerHTML='<h3>Pranešimai šiame įrenginyje</h3><label><input type="checkbox" id="push-reg"> Nauja registracija</label> <label><input type="checkbox" id="push-online"> Prisijungusių skaičiaus padidėjimas</label> <button type="button" class="action" id="push-save">Išsaugoti pranešimus</button><p id="push-status" role="status"></p>';
+$('admin-panel').prepend(pushPanel);
+let pushPrefs={};
+try{pushPrefs=JSON.parse(localStorage.getItem('muzika.push.preferences')||'{}');}catch{}
+$('push-reg').checked=!!pushPrefs.registrations;
+$('push-online').checked=!!pushPrefs.online;
+$('push-save').addEventListener('click',async()=>{
+ const button=$('push-save'),status=$('push-status');
+ button.disabled=true;
+ try{
+ if(!adminCode)throw new Error('Prisijunkite kaip administratorius.');
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))throw new Error('Naudokite Chrome su HTTPS.');
+ const registrations=$('push-reg').checked,online=$('push-online').checked;
+ if(registrations||online){if(await Notification.requestPermission()!=='granted')throw new Error('Pranešimų leidimas nesuteiktas.');}
+ const reg=await navigator.serviceWorker.register('./admin-push-sw.js',{scope:'./admin-push/'});
+ if(!reg.active){const worker=reg.installing||reg.waiting;if(!worker)throw new Error('Nepavyko aktyvuoti pranešimų.');await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Aktyvavimas užtruko. Bandykite dar kartą.')),15000);const check=()=>{if(worker.state==='activated'||worker.state==='redundant'){clearTimeout(timer);worker.removeEventListener('statechange',check);worker.state==='activated'?resolve():reject(new Error('Aktyvavimas nepavyko.'));}};worker.addEventListener('statechange',check);check();});}
+ let sub=await reg.pushManager.getSubscription();
+ if(registrations||online){
+ const key=Uint8Array.from(atob(pushKey.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+ if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+ await adminRpc('admin_push_save',{p_subscription:sub.toJSON(),p_registrations:registrations,p_online:online});
+ }else if(sub){await adminRpc('admin_push_remove',{p_endpoint:sub.endpoint});await sub.unsubscribe();}
+ localStorage.setItem('muzika.push.preferences',JSON.stringify({registrations,online}));
+ status.textContent=registrations||online?'Pranešimų nustatymai išsaugoti.':'Pranešimai išjungti.';
+ }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
+});
